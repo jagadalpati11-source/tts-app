@@ -384,4 +384,343 @@ def clean_and_enhance_text(
     text = text.replace("->", ", ").replace("=>", ", ").replace("|", ", ")
 
     # Emojis hatao
-    text = re.sub(r"[\U00010
+    text = re.sub(r"[\U00010000-\U0010FFFF\u2600-\u27BF\uFE0F\u200D]", "", text)
+
+    # Study notations clean karo: Article 19(1)(a), year ranges, Roman numerals, &, %
+    text = re.sub(
+        r"\b(Article|Section)\s+(\d+)\((\d+)\)\(([a-z])\)",
+        r"\1 \2, clause \3, \4",
+        text,
+        flags=re.IGNORECASE,
+    )
+    text = re.sub(
+        r"\b(Article|Section)\s+(\d+)\(([a-z0-9]+)\)",
+        r"\1 \2, \3",
+        text,
+        flags=re.IGNORECASE,
+    )
+    text = re.sub(r"\b(1\d{3}|20\d{2})\s*[-–—]\s*(1\d{3}|20\d{2})\b", r"\1 to \2", text)
+    text = ROMAN_CONTEXT_PATTERN.sub(
+        lambda m: f"{m.group(1)} {ROMAN_NUMERALS[m.group(2).upper()]}", text
+    )
+    text = re.sub(r"(\d+)\s*%", r"\1 percent", text)
+    text = re.sub(r"\s*&\s*", " and ", text)
+
+    # Parentheses ko natural comma pause mein badlo
+    text = re.sub(r"\(\s*([^()]+?)\s*\)", r", \1, ", text)
+
+    # Abbreviations expand karo
+    for pattern, replacement in ABBREVIATIONS:
+        text = re.sub(pattern, replacement, text, flags=re.IGNORECASE)
+
+    # Slash (/) ko spoken word banao
+    text = re.sub(r"(?<=[A-Za-z\u0900-\u097F])/(?=[A-Za-z\u0900-\u097F])", " or ", text)
+
+    # Custom user pronunciation ko placeholders se protect karo taaki custom rule hamesha jeete
+    placeholders: dict[str, str] = {}
+    if custom_dict:
+        custom_pat = re.compile(
+            r"\b(" + "|".join(re.escape(k) for k in sorted(custom_dict, key=len, reverse=True)) + r")\b",
+            flags=re.IGNORECASE,
+        )
+
+def _protect_custom(m: re.Match) -> str:
+            token = f"__CUST_{len(placeholders)}__"
+            placeholders[token] = custom_dict[m.group(0).lower()]
+            return token
+
+        text = custom_pat.sub(_protect_custom, text)
+
+    # Smart Sentence-Aware Hinglish Enhancement
+    if enhance_hinglish:
+        text = enhance_hinglish_by_sentence(text)
+
+    # Custom replacements wapas lagao
+    for token, replacement in placeholders.items():
+        text = text.replace(token, replacement)
+
+    # Headings aur complete lines par natural pause jodo
+    if add_natural_pauses:
+        fixed_lines = []
+        for line in text.split("\n"):
+            stripped = re.sub(r"[ \t]+", " ", line).strip()
+            if not stripped:
+                fixed_lines.append("")
+                continue
+            if stripped[-1] not in ".!?।,:;":
+                stripped += "."
+            fixed_lines.append(stripped)
+        text = "\n".join(fixed_lines)
+
+    # Extra commas aur spaces clean karo
+    text = re.sub(r",\s*,+", ",", text)
+    text = re.sub(r"\s+([.,!?।])", r"\1", text)
+    text = re.sub(r"\n{3,}", "\n\n", text)
+    text = re.sub(r"[ \t]+", " ", text)
+    return text.strip()
+
+
+def split_into_chunks(text: str, max_chars: int = 1200) -> list[str]:
+    sentences = re.split(r"(?<=[.!?।\n])\s+", text)
+    chunks, current = [], ""
+    for sentence in sentences:
+        sentence = sentence.strip()
+        if not sentence or not re.search(r"[A-Za-z0-9\u0900-\u097F]", sentence):
+            continue
+        if len(sentence) > max_chars:
+            if current:
+                chunks.append(current.strip())
+                current = ""
+            for i in range(0, len(sentence), max_chars):
+                part = sentence[i : i + max_chars].strip()
+                if part and re.search(r"[A-Za-z0-9\u0900-\u097F]", part):
+                    chunks.append(part)
+        elif len(current) + len(sentence) + 1 <= max_chars:
+            current = f"{current} {sentence}".strip()
+        else:
+            chunks.append(current.strip())
+            current = sentence
+    if current.strip():
+        chunks.append(current.strip())
+    return chunks 
+
+async def generate_chunk_audio(
+    text: str, voice: str, rate: str, pitch: str, retries: int = 3
+) -> bytes:
+    for attempt in range(1, retries + 1):
+        try:
+            communicate = edge_tts.Communicate(text=text, voice=voice, rate=rate, pitch=pitch)
+            audio_data = bytearray()
+            async for msg in communicate.stream():
+                if msg["type"] == "audio":
+                    audio_data.extend(msg["data"])
+            if audio_data:
+                return bytes(audio_data)
+            raise RuntimeError("Empty audio received")
+        except Exception:
+            if attempt == retries:
+                raise
+            await asyncio.sleep(1.5 * attempt)
+    return b""
+
+
+async def generate_all_chunks_concurrent(
+    chunks: list[str],
+    voice: str,
+    rate: str,
+    pitch: str,
+    progress_bar,
+    max_concurrency: int = 4,
+) -> bytes:
+    """Ek saath 4 chunks parallel process karta hai (3x-4x faster) aur order bilkul exact rakhta hai."""
+    semaphore = asyncio.Semaphore(max_concurrency)
+    results: list[bytes] = [b""] * len(chunks)
+    completed = 0
+
+    async def worker(idx: int, chunk: str):
+        nonlocal completed
+        async with semaphore:
+            results[idx] = await generate_chunk_audio(chunk, voice, rate, pitch)
+            completed += 1
+            progress_bar.progress(
+                completed / len(chunks),
+                text=f"⚡ Fast process chal raha hai: {completed}/{len(chunks)} hisse",
+            )
+
+    await asyncio.gather(*(worker(i, c) for i, c in enumerate(chunks)))
+    return b"".join(results)
+
+
+def run_async(coro):
+    """Streamlit mein safely async code chalane ka helper."""
+    try:
+        return asyncio.run(coro)
+    except RuntimeError:
+        loop = asyncio.new_event_loop()
+        try:
+            return loop.run_until_complete(coro)
+        finally:
+            loop.close()
+
+
+#==================== UI ====================
+input_mode = st.radio(
+    "Input ka tarika chunein:",
+    ["📝 Text paste karein", "📄 PDF / TXT file upload karein"],
+    horizontal=True,
+)
+
+raw_text = ""
+default_filename = "hinglish_audiobook"
+
+if input_mode == "📝 Text paste karein":
+    raw_text = st.text_area(
+        "Yahan apna Hinglish / English text paste karein:",
+        height=200,
+        placeholder="Jaise: Aaj hum Indian Constitution ke Part III aur Article 19(1)(a) ke baare mein padhenge...",
+    )
+else:
+    uploaded_file = st.file_uploader("PDF ya TXT file chunein", type=["pdf", "txt"])
+    if uploaded_file is not None:
+        default_filename = re.sub(r"\.(pdf|txt)$", "", uploaded_file.name, flags=re.IGNORECASE)
+        if uploaded_file.name.lower().endswith(".txt"):
+            raw_text = uploaded_file.read().decode("utf-8", errors="ignore")
+            st.success(f"TXT file load ho gayi! ({len(raw_text.split())} words)")
+        elif uploaded_file.name.lower().endswith(".pdf"):
+            reader = PdfReader(uploaded_file)
+            total_pages = len(reader.pages)
+            if total_pages > 1:
+                p_col1, p_col2 = st.columns(2)
+                with p_col1:
+                    start_page = st.number_input("Start Page:", min_value=1, max_value=total_pages, value=1)
+                with p_col2:
+                    end_page = st.number_input("End Page:", min_value=start_page, max_value=total_pages, value=min(total_pages, start_page + 9))
+            else:
+                start_page, end_page = 1, 1
+
+            selected_pages = [
+                reader.pages[p].extract_text() or ""
+                for p in range(start_page - 1, end_page)
+            ]
+            raw_text = reflow_pdf_text(selected_pages)
+            st.success(f"PDF Pages {start_page}–{end_page} (of {total_pages}) load aur reflow ho gaye!")
+
+# Word count aur estimated audio time dikhao
+if raw_text.strip():
+    word_count = len(raw_text.split())
+    est_mins = max(1, round(word_count / 150))
+    st.caption(f"📊 {word_count:,} words • Lagbhag ~{est_mins} min ka audio banega")
+
+# Voice & Preset Settings
+col1, col2 = st.columns(2)
+with col1:
+    selected_voice_label = st.selectbox("🎙️ Awaaz chunein:", list(VOICES.keys()))
+    voice_code = VOICES[selected_voice_label]
+with col2:
+    selected_preset = st.selectbox("🎛️ Style Preset:", list(PRESETS.keys()))
+
+is_hindi_voice = voice_code.startswith("hi-IN")
+preset_vals = PRESETS[selected_preset]
+
+col3, col4 = st.columns(2)
+with col3:
+    speed = st.slider(
+        "Speed (%)",
+        min_value=-30,
+        max_value=50,
+        value=preset_vals["speed"],
+        step=5,
+        key=f"speed_{selected_preset}",
+    )
+    rate_str = f"+{speed}%" if speed >= 0 else f"{speed}%"
+with col4:
+    pitch = st.slider(
+        "Voice Depth / Pitch (Hz)",
+        min_value=-10,
+        max_value=10,
+        value=preset_vals["pitch"],
+        step=1,
+        key=f"pitch_{selected_preset}",
+    )
+    pitch_str = f"+{pitch}Hz" if pitch >= 0 else f"{pitch}Hz"
+
+# Smart Hinglish Toggle (English voices ke liye auto-safe disable)
+c1, c2 = st.columns(2)
+with c1:
+    if is_hindi_voice:
+        enhance_hinglish = st.checkbox(
+            "✨ Smart Hinglish Mode (Recommended)",
+            value=True,
+            help="Sirf Hinglish sentences ko Hindi+English mix mein badalta hai; pure English sentences safe rehte hain.",
+        )
+    else:
+        enhance_hinglish = False
+        st.checkbox(
+            "✨ Smart Hinglish Mode (Hindi voice ke liye)",
+            value=False,
+            disabled=True,
+            help="English voices (Prabhat/Neerja/Guy/Aria) ke liye ye auto-off rehta hai.",
+        )
+with c2:
+    add_pauses = st.checkbox(
+        "⏸️ Natural Heading Pauses",
+        value=True,
+        help="Headings aur bullet points ke baad natural pause lagata hai.",
+    )
+
+# Optional Custom Pronunciation & File Name
+with st.expander("⚙️ Advanced: Custom Pronunciation & MP3 Naam"):
+    custom_filename = st.text_input("MP3 file ka naam:", value=default_filename)
+    custom_rules_raw = st.text_area(
+        "Agar koi word galat bole toh yahan fix karein (ek line mein ek: galat = sahi):",
+        height=90,
+        placeholder="Jaise:\nMauryan = मौर्यन\nPreamble = प्रीएम्बल\nKautilya = कौटिल्य",
+    )
+
+custom_dict = parse_custom_dict(custom_rules_raw)
+
+# Buttons: Quick Test + Full Audiobook
+btn_col1, btn_col2 = st.columns([1, 2])
+with btn_col1:
+    test_clicked = st.button("🎧 Quick Test", use_container_width=True)
+with btn_col2:
+    full_clicked = st.button("🔊 Full Audio Banayein", type="primary", use_container_width=True)
+
+
+def run_generation(text_to_speak: str, is_preview: bool = False):
+    chunks = split_into_chunks(text_to_speak)
+    if not chunks:
+        st.warning("Bolne ke liye koi valid text nahi mila.")
+        return
+
+    if is_preview:
+        chunks = [chunks[0][:350]]
+
+    progress_bar = st.progress(0, text="Audio taiyaar ho raha hai...")
+    try:
+        audio_bytes = run_async(
+            generate_all_chunks_concurrent(
+                chunks, voice_code, rate_str, pitch_str, progress_bar
+            )
+        )
+    except Exception as err:
+        progress_bar.empty()
+        st.error(f"Audio banane mein network/TTS error aaya: {err}. Kripya 5 second baad dobara try karein.")
+        return
+
+    progress_bar.empty() st.session_state["audio_bytes"] = audio_bytes
+    st.session_state["enhanced_preview"] = text_to_speak[:2000]
+    clean_name = re.sub(r"[^A-Za-z0-9_\-]", "_", custom_filename.strip()) or "audiobook"
+    st.session_state["audio_filename"] = f"{clean_name}{'_test' if is_preview else ''}.mp3"
+    size_mb = len(audio_bytes) / (1024 * 1024)
+    label = "Quick Test" if is_preview else "Full Audiobook"
+    st.success(f"🎉 {label} taiyaar hai! ({size_mb:.2f} MB)")
+
+
+if test_clicked or full_clicked:
+    if not raw_text.strip():
+        st.warning("Kripya pehle kuch text paste karein ya file upload karein.")
+    else:
+        enhanced = clean_and_enhance_text(
+            raw_text,
+            enhance_hinglish=enhance_hinglish,
+            add_natural_pauses=add_pauses,
+            custom_dict=custom_dict,
+        )
+        run_generation(enhanced, is_preview=test_clicked)
+
+# Output Player & Download
+if "audio_bytes" in st.session_state:
+    st.audio(st.session_state["audio_bytes"], format="audio/mp3")
+    st.download_button(
+        label=f"⬇️ Download {st.session_state.get('audio_filename', 'audiobook.mp3')}",
+        data=st.session_state["audio_bytes"],
+        file_name=st.session_state.get("audio_filename", "audiobook.mp3"),
+        mime="audio/mp3",
+        use_container_width=True,
+    )
+    with st.expander("👀 Dekhein app ne aapke text ko kaise improve kiya"):
+        st.text(st.session_state.get("enhanced_preview", ""))
+
+
+            
