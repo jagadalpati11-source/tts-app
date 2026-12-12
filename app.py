@@ -119,7 +119,6 @@ HINGLISH_PHRASES = {
     "ant mein": "अंत में",
     "shuru mein": "शुरू में",
 }
-
 # Safe Roman Hinglish -> Devanagari dictionary
 # Ambiguous English words ('use', 'pure', 'door', 'thin', 'tab', 'is', 'in', 'me', 'main', 'do', 'to', 'or') hata diye gaye hain
 HINGLISH_WORDS = {
@@ -274,8 +273,6 @@ ROMAN_CONTEXT_PATTERN = re.compile(
     r"\b(Part|Chapter|Schedule|Volume|Unit|Phase|Section|Tier|Class|Grade|World War)\s+(XII|XI|IX|VIII|VII|VI|IV|V|III|II|X|I)\b",
     flags=re.IGNORECASE,
 )
-
-
 def reflow_pdf_text(pages_text: list[str]) -> str:
     """PDF ke toote hue line-breaks, hyphenated words aur page numbers ko clean paragraphs mein badalta hai."""
     joined = "\n\n".join(pages_text)
@@ -424,7 +421,7 @@ def clean_and_enhance_text(
             flags=re.IGNORECASE,
         )
 
-def _protect_custom(m: re.Match) -> str:
+        def _protect_custom(m: re.Match) -> str:
             token = f"__CUST_{len(placeholders)}__"
             placeholders[token] = custom_dict[m.group(0).lower()]
             return token
@@ -458,9 +455,7 @@ def _protect_custom(m: re.Match) -> str:
     text = re.sub(r"\n{3,}", "\n\n", text)
     text = re.sub(r"[ \t]+", " ", text)
     return text.strip()
-
-
-def split_into_chunks(text: str, max_chars: int = 1200) -> list[str]:
+    def split_into_chunks(text: str, max_chars: int = 1200) -> list[str]:
     sentences = re.split(r"(?<=[.!?।\n])\s+", text)
     chunks, current = [], ""
     for sentence in sentences:
@@ -482,7 +477,8 @@ def split_into_chunks(text: str, max_chars: int = 1200) -> list[str]:
             current = sentence
     if current.strip():
         chunks.append(current.strip())
-    return chunks 
+    return chunks
+
 
 async def generate_chunk_audio(
     text: str, voice: str, rate: str, pitch: str, retries: int = 3
@@ -541,9 +537,7 @@ def run_async(coro):
             return loop.run_until_complete(coro)
         finally:
             loop.close()
-
-
-#==================== UI ====================
+                # ==================== UI ====================
 input_mode = st.radio(
     "Input ka tarika chunein:",
     ["📝 Text paste karein", "📄 PDF / TXT file upload karein"],
@@ -688,7 +682,9 @@ def run_generation(text_to_speak: str, is_preview: bool = False):
         st.error(f"Audio banane mein network/TTS error aaya: {err}. Kripya 5 second baad dobara try karein.")
         return
 
-    progress_bar.empty() st.session_state["audio_bytes"] = audio_bytes
+    progress_bar.empty()
+
+    st.session_state["audio_bytes"] = audio_bytes
     st.session_state["enhanced_preview"] = text_to_speak[:2000]
     clean_name = re.sub(r"[^A-Za-z0-9_\-]", "_", custom_filename.strip()) or "audiobook"
     st.session_state["audio_filename"] = f"{clean_name}{'_test' if is_preview else ''}.mp3"
@@ -721,6 +717,4 @@ if "audio_bytes" in st.session_state:
     )
     with st.expander("👀 Dekhein app ne aapke text ko kaise improve kiya"):
         st.text(st.session_state.get("enhanced_preview", ""))
-
-
-            
+                
