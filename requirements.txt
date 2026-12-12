@@ -1,4 +1,7 @@
-streamlit
-google-genai
-pypdf
+streamlit>=1.40
+edge-tts>=7.0.0,<8
+pypdf>=4.0
+aiohttp>=3.9
+pyspellchecker>=0.8.1
+
 
