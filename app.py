@@ -119,6 +119,8 @@ HINGLISH_PHRASES = {
     "ant mein": "अंत में",
     "shuru mein": "शुरू में",
 }
+
+
 # Safe Roman Hinglish -> Devanagari dictionary
 # Ambiguous English words ('use', 'pure', 'door', 'thin', 'tab', 'is', 'in', 'me', 'main', 'do', 'to', 'or') hata diye gaye hain
 HINGLISH_WORDS = {
@@ -273,6 +275,8 @@ ROMAN_CONTEXT_PATTERN = re.compile(
     r"\b(Part|Chapter|Schedule|Volume|Unit|Phase|Section|Tier|Class|Grade|World War)\s+(XII|XI|IX|VIII|VII|VI|IV|V|III|II|X|I)\b",
     flags=re.IGNORECASE,
 )
+
+
 def reflow_pdf_text(pages_text: list[str]) -> str:
     """PDF ke toote hue line-breaks, hyphenated words aur page numbers ko clean paragraphs mein badalta hai."""
     joined = "\n\n".join(pages_text)
@@ -455,7 +459,9 @@ def clean_and_enhance_text(
     text = re.sub(r"\n{3,}", "\n\n", text)
     text = re.sub(r"[ \t]+", " ", text)
     return text.strip()
-    def split_into_chunks(text: str, max_chars: int = 1200) -> list[str]:
+
+
+def split_into_chunks(text: str, max_chars: int = 1200) -> list[str]:
     sentences = re.split(r"(?<=[.!?।\n])\s+", text)
     chunks, current = [], ""
     for sentence in sentences:
@@ -537,7 +543,9 @@ def run_async(coro):
             return loop.run_until_complete(coro)
         finally:
             loop.close()
-                # ==================== UI ====================
+
+
+# ==================== UI ====================
 input_mode = st.radio(
     "Input ka tarika chunein:",
     ["📝 Text paste karein", "📄 PDF / TXT file upload karein"],
@@ -717,4 +725,4 @@ if "audio_bytes" in st.session_state:
     )
     with st.expander("👀 Dekhein app ne aapke text ko kaise improve kiya"):
         st.text(st.session_state.get("enhanced_preview", ""))
-                
+        
