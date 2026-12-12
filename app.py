@@ -21,6 +21,21 @@ VOICES = {
 
 def clean_text(text: str) -> str:
     text = text.replace("\r\n", "\n")
+    # Markdown links [text](url) me se sirf text rakho
+    text = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", text)
+    # Horizontal lines (---, ***, ===) hatao
+    text = re.sub(r"^\s*[-=_*]{3,}\s*$", "", text, flags=re.MULTILINE)
+    # Markdown symbols (*, #, _, `, ~) hatao taaki "asterisk" na bole
+    text = re.sub(r"[*_`~#]+", "", text)
+    # Bullets aur arrows hatao
+    text = re.sub(r"^\s*[>\-+]+\s+", "", text, flags=re.MULTILINE)
+    text = re.sub(r"[•▪➤→➔➡]+", " ", text)
+    text = text.replace("->", " ")
+    # Table ke bars (|) ko comma mein badlo
+    text = text.replace("|", ", ")
+    # Emojis hatao (Hindi aur English text bilkul safe rahega)
+    text = re.sub(r"[\U00010000-\U0010FFFF\u2600-\u27BF\uFE0F\u200D]", "", text)
+    # Extra spaces aur blank lines saaf karo
     text = re.sub(r"\n{3,}", "\n\n", text)
     text = re.sub(r"[ \t]+", " ", text)
     return text.strip()
@@ -125,5 +140,5 @@ if "audio_bytes" in st.session_state:
         file_name="audiobook.mp3",
         mime="audio/mp3",
         use_container_width=True,
-              )
-  
+    )
+    
