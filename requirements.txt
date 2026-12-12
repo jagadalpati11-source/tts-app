@@ -1,3 +1,4 @@
 streamlit
-edge-tts
+google-genai
 pypdf
+
