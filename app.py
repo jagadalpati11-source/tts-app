@@ -7,7 +7,7 @@ from pypdf import PdfReader
 st.set_page_config(page_title="Pro Hinglish Audiobook App", page_icon="🎙️", layout="centered")
 
 st.title("🎙️ Pro Hinglish & English Audiobook App")
-st.caption("Natural Indian Teacher/Podcast style mein apne chapters ko MP3 audiobook banayein.")
+st.caption("Natural Indian Teacher/Podcast style mein apne notes aur PDF chapters ko MP3 banayein.")
 
 VOICES = {
     "🔥 Best for Hinglish - Male (Madhur)": "hi-IN-MadhurNeural",
@@ -25,7 +25,23 @@ PRESETS = {
     "🐢 Slow & Detailed": {"speed": -10, "pitch": 0},
 }
 
-# Phrase rules pehle apply honge (ambiguous words jaise 'is', 'do', 'bare', 'log' ko safe rakhne ke liye)
+# Strong Hinglish markers: sirf jin sentences mein ye milenge, unhi par Hinglish conversion chalega
+# (taaki pure English textbook definitions / quotes 100% crisp English rahein)
+HINGLISH_MARKERS = {
+    "hai", "hain", "tha", "thi", "thee", "mein", "aur", "lekin", "magar", "kyunki", "kyonki",
+    "kyuki", "isliye", "matlab", "yaani", "yani", "toh", "bhi", "nahi", "nahin", "nhi",
+    "ka", "ki", "ke", "ko", "se", "ne", "pe", "tak", "agar", "jab", "kya", "kyu", "kyun",
+    "kaise", "kaisa", "kaisi", "kahan", "yahan", "wahan", "jahan", "hum", "aap", "tum",
+    "yeh", "woh", "koi", "kuch", "sab", "apna", "apni", "apne", "hamara", "humara",
+    "hota", "hoti", "hote", "hoga", "hogi", "honge", "hua", "hui", "hue", "raha", "rahi",
+    "rahe", "karna", "karke", "karta", "karti", "karte", "kiya", "kiye", "karo", "karein",
+    "karenge", "sakta", "sakti", "sakte", "chahiye", "padta", "padhna", "samajh", "samjho",
+    "dekho", "bataya", "diya", "liya", "gaya", "gayi", "gaye", "wala", "wali", "wale",
+    "bahut", "bohot", "zyada", "jyada", "thoda", "jaise", "waise", "aise", "sirf", "bilkul",
+    "samvidhan", "sarkar", "bharat", "duniya", "desh", "baare", "tarah", "wajah", "karan",
+}
+
+# Context-safe phrases (ambiguous words jaise 'use', 'pure', 'door', 'is', 'do', 'main', 'log' ko safe rakhne ke liye)
 HINGLISH_PHRASES = {
     "ke baare mein": "के बारे में",
     "ke bare mein": "के बारे में",
@@ -36,17 +52,22 @@ HINGLISH_PHRASES = {
     "kis tarah": "किस तरह",
     "jis tarah": "जिस तरह",
     "is baat": "इस बात",
+    "us baat": "उस बात",
     "us samay": "उस समय",
+    "is samay": "इस समय",
     "us waqt": "उस वक़्त",
+    "is waqt": "इस वक़्त",
     "us dauran": "उस दौरान",
     "is dauran": "इस दौरान",
     "is desh": "इस देश",
     "is wajah": "इस वजह",
     "is karan": "इस कारण",
     "is kaaran": "इस कारण",
+    "isliye": "इसलिए",
     "do tarah": "दो तरह",
     "do baatein": "दो बातें",
     "do hisson": "दो हिस्सों",
+    "do bhagon": "दो भागों",
     "ye log": "ये लोग",
     "wo log": "वो लोग",
     "sab log": "सब लोग",
@@ -63,6 +84,7 @@ HINGLISH_PHRASES = {
     "mat bhulo": "मत भूलो",
     "mat bhulna": "मत भूलना",
     "main aapko": "मैं आपको",
+    "main tumhe": "मैं तुम्हें",
     "main batata": "मैं बताता",
     "main samjhata": "मैं समझाता",
     "toh phir": "तो फिर",
@@ -70,20 +92,48 @@ HINGLISH_PHRASES = {
     "ab hum": "अब हम",
     "aaj hum": "आज हम",
     "chaliye shuru": "चलिए शुरू",
+    "use pata": "उसे पता",
+    "use lagta": "उसे लगता",
+    "use kehte": "उसे कहते",
+    "use kaha": "उसे कहा",
+    "use mila": "उसे मिला",
+    "use diya": "उसे दिया",
+    "pure desh": "पूरे देश",
+    "pure bharat": "पूरे भारत",
+    "pure chapter": "पूरे chapter",
+    "pure saal": "पूरे साल",
+    "pure samaj": "पूरे समाज",
+    "door se": "दूर से",
+    "door tak": "दूर तक",
+    "door rakhna": "दूर रखना",
+    "door karne": "दूर करने",
+    "tab tak": "तब तक",
+    "tab se": "तब से",
+    "jab tak": "जब तक",
+    "jab se": "जब से",
+    "baad mein": "बाद में",
+    "pehle se": "पहले से",
+    "aapas mein": "आपस में",
+    "saath mein": "साथ में",
+    "beech mein": "बीच में",
+    "ant mein": "अंत में",
+    "shuru mein": "शुरू में",
 }
 
-# Safe Roman Hinglish -> Devanagari dictionary (English words jaise 'in', 'is', 'the', 'to', 'or', 'me', 'main' skip kiye gaye hain)
+# Safe Roman Hinglish -> Devanagari dictionary
+# Ambiguous English words ('use', 'pure', 'door', 'thin', 'tab', 'is', 'in', 'me', 'main', 'do', 'to', 'or') hata diye gaye hain
 HINGLISH_WORDS = {
     # Connectors & Grammar
-    "hai": "है", "hain": "हैं", "tha": "था", "thi": "थी", "thin": "थीं",
-    "mein": "में", "aur": "और", "lekin": "लेकिन", "magar": "मगर", "parantu": "परंतु",
-    "kyunki": "क्योंकि", "kyonki": "क्योंकि", "isliye": "इसलिए", "matlab": "मतलब",
-    "yaani": "यानी", "yani": "यानी", "toh": "तो", "bhi": "भी", "nahi": "नहीं", "nahin": "नहीं",
+    "hai": "है", "hain": "हैं", "tha": "था", "thi": "थी", "thee": "थी", "theen": "थीं",
+    "mein": "में", "aur": "और", "lekin": "लेकिन", "magar": "मगर", "parantu": "परंतु", "kintu": "किंतु",
+    "kyunki": "क्योंकि", "kyonki": "क्योंकि", "kyuki": "क्योंकि", "isliye": "इसलिए", "isiliye": "इसीलिए",
+    "matlab": "मतलब", "mtlb": "मतलब", "yaani": "यानी", "yani": "यानी", "toh": "तो", "bhi": "भी",
+    "nahi": "नहीं", "nahin": "नहीं", "nhi": "नहीं",
     "ka": "का", "ki": "की", "ke": "के", "ko": "को", "se": "से", "ne": "ने", "par": "पर", "pe": "पे",
-    "tak": "तक", "ya": "या", "na": "ना", "agar": "अगर", "yadi": "यदि", "jab": "जब", "tab": "तब",
-    "kab": "कब", "ab": "अब", "abhi": "अभी", "kabhi": "कभी", "tabhi": "तभी", "sabhi": "सभी",
+    "tak": "तक", "ya": "या", "na": "ना", "agar": "अगर", "yadi": "यदि", "jab": "जब", "kab": "कब",
+    "ab": "अब", "abhi": "अभी", "kabhi": "कभी", "tabhi": "तभी", "sabhi": "सभी",
     "phir": "फिर", "fir": "फिर", "sirf": "सिर्फ", "keval": "केवल", "bas": "बस",
-    "bilkul": "बिल्कुल", "kaafi": "काफ़ी", "kafi": "काफ़ी", "bahut": "बहुत", "bohot": "बहुत",
+    "bilkul": "बिल्कुल", "kaafi": "काफ़ी", "kafi": "काफ़ी", "bahut": "बहुत", "bohot": "बहुत", "bhot": "बहुत",
     "zyada": "ज़्यादा", "jyada": "ज़्यादा", "thoda": "थोड़ा", "thodi": "थोड़ी", "thode": "थोड़े",
     "jaise": "जैसे", "jaisa": "जैसा", "jaisi": "जैसी", "waise": "वैसे", "waisa": "वैसा",
     "aise": "ऐसे", "aisa": "ऐसा", "aisi": "ऐसी", "kaise": "कैसे", "kaisa": "कैसा", "kaisi": "कैसी",
@@ -99,7 +149,7 @@ HINGLISH_WORDS = {
     "aapka": "आपका", "aapki": "आपकी", "aapke": "आपके",
     "tumhara": "तुम्हारा", "tumhari": "तुम्हारी", "tumhare": "तुम्हारे",
     "iska": "इसका", "iski": "इसकी", "iske": "इसके", "isko": "इसको", "ise": "इसे", "isme": "इसमें", "ismein": "इसमें",
-    "uska": "उसका", "uski": "उसकी", "uske": "उसके", "usko": "उसको", "use": "उसे", "usme": "उसमें", "usmein": "उसमें",
+    "uska": "उसका", "uski": "उसकी", "uske": "उसके", "usko": "उसको", "usme": "उसमें", "usmein": "उसमें",
     "unka": "उनका", "unki": "उनकी", "unke": "उनके", "unko": "उनको", "unhe": "उन्हें", "unhein": "उन्हें",
     "inka": "इनका", "inki": "इनकी", "inke": "इनके", "inko": "इनको", "inhe": "इन्हें", "inhein": "इन्हें",
     "jiska": "जिसका", "jiski": "जिसकी", "jiske": "जिसके", "jisko": "जिसको", "jise": "जिसे", "jisme": "जिसमें", "jismein": "जिसमें",
@@ -141,7 +191,7 @@ HINGLISH_WORDS = {
     "wala": "वाला", "wali": "वाली", "wale": "वाले",
     # Adjectives, Time & Everyday Words
     "ek": "एक", "dono": "दोनों", "teeno": "तीनों", "saare": "सारे", "sara": "सारा", "sari": "सारी",
-    "poora": "पूरा", "pura": "पूरा", "puri": "पूरी", "pure": "पूरे", "sabse": "सबसे",
+    "poora": "पूरा", "pura": "पूरा", "puri": "पूरी", "poore": "पूरे", "sabse": "सबसे",
     "accha": "अच्छा", "achha": "अच्छा", "acchi": "अच्छी", "achhi": "अच्छी", "acche": "अच्छे", "achhe": "अच्छे",
     "bura": "बुरा", "buri": "बुरी", "bure": "बुरे",
     "bada": "बड़ा", "badi": "बड़ी", "bade": "बड़े",
@@ -154,7 +204,7 @@ HINGLISH_WORDS = {
     "aasaan": "आसान", "asan": "आसान", "mushkil": "मुश्किल", "kathin": "कठिन",
     "alag": "अलग", "saath": "साथ", "sath": "साथ", "bina": "बिना",
     "andar": "अंदर", "bahar": "बाहर", "upar": "ऊपर", "niche": "नीचे", "neeche": "नीचे",
-    "aage": "आगे", "peeche": "पीछे", "piche": "पीछे", "beech": "बीच", "paas": "पास", "door": "दूर",
+    "aage": "आगे", "peeche": "पीछे", "piche": "पीछे", "beech": "बीच", "paas": "पास",
     "samne": "सामने", "saamne": "सामने", "taraf": "तरफ", "tarah": "तरह", "baad": "बाद",
     "wajah": "वजह", "vajah": "वजह", "karan": "कारण", "kaaran": "कारण",
     "aaj": "आज", "kal": "कल", "samay": "समय", "waqt": "वक़्त", "vaqt": "वक़्त",
@@ -186,6 +236,12 @@ HINGLISH_WORDS = {
     "samrajya": "साम्राज्य", "gulami": "गुलामी", "angrez": "अंग्रेज़", "angrezi": "अंग्रेज़ी",
 }
 
+ROMAN_NUMERALS = {
+    "I": "1", "II": "2", "III": "3", "IV": "4", "V": "5",
+    "VI": "6", "VII": "7", "VIII": "8", "IX": "9", "X": "10",
+    "XI": "11", "XII": "12",
+}
+
 ABBREVIATIONS = [
     (r"\bArt\.\s*", "Article "),
     (r"\bSec\.\s*", "Section "),
@@ -214,6 +270,49 @@ HINGLISH_WORD_PATTERN = re.compile(
     flags=re.IGNORECASE,
 )
 
+ROMAN_CONTEXT_PATTERN = re.compile(
+    r"\b(Part|Chapter|Schedule|Volume|Unit|Phase|Section|Tier|Class|Grade|World War)\s+(XII|XI|IX|VIII|VII|VI|IV|V|III|II|X|I)\b",
+    flags=re.IGNORECASE,
+)
+
+
+def reflow_pdf_text(pages_text: list[str]) -> str:
+    """PDF ke toote hue line-breaks, hyphenated words aur page numbers ko clean paragraphs mein badalta hai."""
+    joined = "\n\n".join(pages_text)
+    joined = joined.replace("\r\n", "\n")
+
+    # Hyphenated words across lines jodo: "Consti-\ntution" -> "Constitution"
+    joined = re.sub(r"([A-Za-z])-\s*\n\s*([a-z])", r"\1\2", joined)
+
+    # Standalone page numbers hatao ("14", "- 14 -", "Page 14")
+    joined = re.sub(r"^\s*[-–—]?\s*(?:page\s*)?\d+\s*[-–—]?\s*$", "", joined, flags=re.IGNORECASE | re.MULTILINE)
+
+    # Broken mid-sentence lines ko merge karo, headings aur bullets ko alag rakho
+    lines = joined.split("\n")
+    merged: list[str] = []
+    for raw_line in lines:
+        line = re.sub(r"[ \t]+", " ", raw_line).strip()
+        if not line:
+            if merged and merged[-1] != "":
+                merged.append("")
+            continue
+
+        is_bullet = bool(re.match(r"^(?:\d+[\.\)]|[•▪➤\-*])\s+", line))
+        if not merged or merged[-1] == "" or is_bullet:
+            merged.append(line)
+            continue
+
+        prev = merged[-1]
+        prev_ends_sentence = prev[-1] in ".!?।:;"
+        prev_looks_like_heading = len(prev) < 55 and not prev.endswith(",") and line[0].isupper()
+
+        if prev_ends_sentence or prev_looks_like_heading:
+            merged.append(line)
+        else:
+            merged[-1] = f"{prev} {line}"
+
+    return "\n".join(merged).strip()
+
 
 def parse_custom_dict(raw_rules: str) -> dict[str, str]:
     custom = {}
@@ -226,6 +325,42 @@ def parse_custom_dict(raw_rules: str) -> dict[str, str]:
     return custom
 
 
+def is_hinglish_sentence(sentence: str) -> bool:
+    """Check karta hai ki sentence mein Hinglish words hain ya wo pure English hai."""
+    tokens = re.findall(r"[A-Za-z]+", sentence.lower())
+    return any(tok in HINGLISH_MARKERS for tok in tokens)
+
+
+def enhance_hinglish_by_sentence(text: str) -> str:
+    """Sirf Hinglish sentences ko enhance karta hai; pure English sentences ko bina chhede crisp rakhta hai."""
+    def _replace_word(match: re.Match) -> str:
+        w = match.group(0)
+        if w.isupper() and len(w) >= 2:
+            return w
+        return HINGLISH_WORDS.get(w.lower(), w)
+
+    lines_out = []
+    for line in text.split("\n"):
+        if not line.strip():
+            lines_out.append("")
+            continue
+
+        parts = re.split(r"([.!?।]+)", line)
+        rebuilt = []
+        for part in parts:
+            if not part or re.fullmatch(r"[.!?।]+", part):
+                rebuilt.append(part)
+                continue
+            if is_hinglish_sentence(part):
+                part = HINGLISH_PHRASE_PATTERN.sub(
+                    lambda m: HINGLISH_PHRASES[m.group(0).lower()], part
+                )
+                part = HINGLISH_WORD_PATTERN.sub(_replace_word, part)
+            rebuilt.append(part)
+        lines_out.append("".join(rebuilt))
+    return "\n".join(lines_out)
+
+
 def clean_and_enhance_text(
     text: str,
     enhance_hinglish: bool = True,
@@ -234,166 +369,19 @@ def clean_and_enhance_text(
 ) -> str:
     text = text.replace("\r\n", "\n")
 
-    # URLs aur Markdown links saaf karo
+    # URLs, Markdown links aur [1] citations hatao
     text = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", text)
     text = re.sub(r"https?://\S+|www\.\S+", "", text)
-
-    # Wikipedia style [1], [23] citations hatao
     text = re.sub(r"\[\d+\]", "", text)
 
-    # Horizontal dividers hatao
+    # Dividers aur Markdown symbols hatao
     text = re.sub(r"^\s*[-=_*]{3,}\s*$", "", text, flags=re.MULTILINE)
-
-    # Markdown symbols (*, #, _, `, ~) hatao
     text = re.sub(r"[*_`~#]+", "", text)
 
-    # Bullets, quotes aur arrows saaf karo
+    # Bullets, arrows aur table bars saaf karo
     text = re.sub(r"^\s*[>\-+]+\s+", "", text, flags=re.MULTILINE)
     text = re.sub(r"[•▪➤→➔➡]+", " ", text)
     text = text.replace("->", ", ").replace("=>", ", ").replace("|", ", ")
 
-    # Emojis hatao (Hindi Devanagari aur English safe rahega)
-    text = re.sub(r"[\U00010000-\U0010FFFF\u2600-\u27BF\uFE0F\u200D]", "", text)
-
-    # Study abbreviations expand karo (Art., e.g., vs., Govt., etc.)
-    for pattern, replacement in ABBREVIATIONS:
-        text = re.sub(pattern, replacement, text, flags=re.IGNORECASE)
-
-    # Slash (/) ko spoken word banao (jaise "and/or" ya "state/central")
-    text = re.sub(r"(?<=[A-Za-z\u0900-\u097F])/(?=[A-Za-z\u0900-\u097F])", " or ", text)
-
-    # Custom user pronunciation rules apply karo
-    if custom_dict:
-        custom_pat = re.compile(
-            r"\b(" + "|".join(re.escape(k) for k in sorted(custom_dict, key=len, reverse=True)) + r")\b",
-            flags=re.IGNORECASE,
-        )
-        text = custom_pat.sub(lambda m: custom_dict[m.group(0).lower()], text)
-
-    # Smart Roman Hinglish -> Mixed Devanagari + English
-    if enhance_hinglish:
-        text = HINGLISH_PHRASE_PATTERN.sub(
-            lambda m: HINGLISH_PHRASES[m.group(0).lower()], text
-        )
-
-        def _replace_word(match: re.Match) -> str:
-            w = match.group(0)
-            # ALL-CAPS acronyms (UN, IAS, PM, CM, MP, NA) ko bilkul mat chhedo
-            if w.isupper() and len(w) >= 2:
-                return w
-            return HINGLISH_WORDS.get(w.lower(), w)
-
-        text = HINGLISH_WORD_PATTERN.sub(_replace_word, text)
-
-    # Headings aur bullet lines ke end mein natural pause (full stop) jodo
-    if add_natural_pauses:
-        fixed_lines = []
-        for line in text.split("\n"):
-            stripped = re.sub(r"[ \t]+", " ", line).strip()
-            if not stripped:
-                fixed_lines.append("")
-                continue
-            if stripped[-1] not in ".!?।,:;":
-                stripped += "."
-            fixed_lines.append(stripped)
-        text = "\n".join(fixed_lines)
-
-    text = re.sub(r"\n{3,}", "\n\n", text)
-    text = re.sub(r"[ \t]+", " ", text)
-    return text.strip()
-
-
-def split_into_chunks(text: str, max_chars: int = 1200) -> list[str]:
-    sentences = re.split(r"(?<=[.!?।\n])\s+", text)
-    chunks, current = [], ""
-    for sentence in sentences:
-        sentence = sentence.strip()
-        if not sentence or not re.search(r"[A-Za-z0-9\u0900-\u097F]", sentence):
-            continue
-        if len(sentence) > max_chars:
-            if current:
-                chunks.append(current.strip())
-                current = ""
-            for i in range(0, len(sentence), max_chars):
-                part = sentence[i : i + max_chars].strip()
-                if part:
-                    chunks.append(part)
-        elif len(current) + len(sentence) + 1 <= max_chars:
-            current += " " + sentence
-        else:
-            chunks.append(current.strip())
-            current = sentence
-    if current.strip():
-        chunks.append(current.strip())
-    return chunks
-
-
-async def generate_chunk_audio(
-    text: str, voice: str, rate: str, pitch: str, retries: int = 3
-) -> bytes:
-    for attempt in range(1, retries + 1):
-        try:
-            communicate = edge_tts.Communicate(text=text, voice=voice, rate=rate, pitch=pitch)
-            audio_data = bytearray()
-            async for msg in communicate.stream():
-                if msg["type"] == "audio":
-                    audio_data.extend(msg["data"])
-            if audio_data:
-                return bytes(audio_data)
-            raise RuntimeError("Empty audio received")
-        except Exception:
-            if attempt == retries:
-                raise
-            await asyncio.sleep(2)
-    return b""
-
-
-# ==================== UI ====================
-input_mode = st.radio(
-    "Input ka tarika chunein:",
-    ["📝 Text paste karein", "📄 PDF / TXT file upload karein"],
-    horizontal=True,
-)
-
-raw_text = ""
-default_filename = "hinglish_audiobook"
-
-if input_mode == "📝 Text paste karein":
-    raw_text = st.text_area(
-        "Yahan apna Hinglish / English text paste karein:",
-        height=200,
-        placeholder="Jaise: Aaj hum Indian Constitution ke baare mein padhenge. Ye duniya ka sabse bada written constitution hai...",
-    )
-else:
-    uploaded_file = st.file_uploader("PDF ya TXT file chunein", type=["pdf", "txt"])
-    if uploaded_file is not None:
-        default_filename = re.sub(r"\.(pdf|txt)$", "", uploaded_file.name, flags=re.IGNORECASE)
-        if uploaded_file.name.lower().endswith(".txt"):
-            raw_text = uploaded_file.read().decode("utf-8", errors="ignore")
-        elif uploaded_file.name.lower().endswith(".pdf"):
-            reader = PdfReader(uploaded_file)
-            raw_text = "\n".join([page.extract_text() or "" for page in reader.pages])
-        st.success(f"File load ho gayi! Kul {len(raw_text)} characters mile.")
-
-# Voice & Preset Settings
-col1, col2 = st.columns(2)
-with col1:
-    selected_voice_label = st.selectbox("🎙️ Awaaz chunein:", list(VOICES.keys()))
-    voice_code = VOICES[selected_voice_label]
-with col2:
-    selected_preset = st.selectbox("🎛️ Style Preset:", list(PRESETS.keys()))
-
-preset_vals = PRESETS[selected_preset]
-
-col3, col4 = st.columns(2)
-with col3:
-    speed = st.slider(
-        "Speed (%)",
-        min_value=-30,
-        max_value=50,
-        value=preset_vals["speed"],
-        step=5,
-        key=f"speed_{selected_preset}",
-    )
-    rate_str = f"+{speed}%" if speed >= 0 else f"{speed}%"
-with col
+    # Emojis hatao
+    text = re.sub(r"[\U00010
